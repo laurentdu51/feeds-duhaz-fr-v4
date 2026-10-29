@@ -31,11 +31,22 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { deletedCount, adminEmails, timestamp }: PurgeReportRequest = await req.json();
+    const body: PurgeReportRequest = await req.json();
+    const deletedCount = Number(body?.deletedCount);
+    const adminEmails = Array.isArray(body?.adminEmails) ? body.adminEmails : [];
+    const timestamp = body?.timestamp;
+    const emailRe = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+    if (!Number.isInteger(deletedCount) || deletedCount < 0 || deletedCount > 10_000_000 ||
+        adminEmails.length === 0 || adminEmails.length > 50 ||
+        !adminEmails.every((e) => typeof e === 'string' && e.length <= 254 && emailRe.test(e)) ||
+        typeof timestamp !== 'string' || isNaN(new Date(timestamp).getTime())) {
+      return new Response(JSON.stringify({ error: 'Invalid request' }), {
+        status: 400, headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
+    }
 
     console.log('📨 Preparing to send purge report email...');
     console.log(`📊 Report details: ${deletedCount} articles deleted, ${adminEmails?.length || 0} admins to notify`);
-    console.log('📧 Admin emails:', adminEmails);
 
     const emailDate = new Date(timestamp);
     const formattedDate = emailDate.toLocaleDateString('fr-FR', {
@@ -46,6 +57,8 @@ const handler = async (req: Request): Promise<Response> => {
       hour: '2-digit',
       minute: '2-digit'
     });
+    const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const safeDate = esc(formattedDate);
 
     const emailHtml = `
       <!DOCTYPE html>
@@ -151,7 +164,7 @@ const handler = async (req: Request): Promise<Response> => {
             
             <div class="stat-box">
               <div class="stat-label">Date d'exécution</div>
-              <div style="font-size: 18px; margin-top: 10px;">${formattedDate}</div>
+              <div style="font-size: 18px; margin-top: 10px;">${safeDate}</div>
             </div>
             
             <div class="criteria">

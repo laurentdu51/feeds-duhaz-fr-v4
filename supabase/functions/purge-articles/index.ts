@@ -59,7 +59,7 @@ serve(async (req) => {
       throw error;
     }
 
-    console.log('Purge completed successfully:', data);
+    console.log('Purge completed successfully');
 
     const result = data[0];
     const deletedCount = result.deleted_count;
