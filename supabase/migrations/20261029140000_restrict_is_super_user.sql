@@ -15,5 +15,3 @@ AS $function$
   );
 $function$;
 
-REVOKE EXECUTE ON FUNCTION public.is_super_user(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_super_user(text) TO authenticated, service_role;
