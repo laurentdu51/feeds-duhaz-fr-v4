@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { isValidExternalUrl, verifyAuth, isInternalCall, validateCronSecret } from '../_shared/security.ts'
+import { isValidExternalUrl, verifyAuth, isInternalCall, validateCronSecret, safeFetch } from '../_shared/security.ts'
 
 interface RSSItem {
   title: string;
@@ -170,7 +170,14 @@ serve(async (req) => {
       )
     }
 
-    console.log(`Fetching RSS for feed: ${feedId}, URL: ${feedUrl}`)
+    // Always fetch the URL registered for this feed, never the caller-supplied one
+    const registeredUrl: string = feedData.url;
+    if (!registeredUrl || !isValidExternalUrl(registeredUrl).valid) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid feed URL', success: false }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
 
     // Fetch RSS content with timeout
     const controller = new AbortController();
@@ -178,7 +185,7 @@ serve(async (req) => {
     
     let response;
     try {
-      response = await fetch(feedUrl, { 
+      response = await safeFetch(registeredUrl, { 
         signal: controller.signal,
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; RSS Feed Reader/1.0)'

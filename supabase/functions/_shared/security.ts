@@ -192,3 +192,68 @@ export function isInternalCall(req: Request): boolean {
   
   return false;
 }
+
+function isPrivateIp(ip: string): boolean {
+  const v = ip.toLowerCase();
+  if (v.includes(':')) {
+    if (v === '::1' || v === '::') return true;
+    if (/^(fc|fd|fe8|fe9|fea|feb)/.test(v)) return true;
+    const m = v.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    return m ? isPrivateIp(m[1]) : false;
+  }
+  const p = v.split('.').map(Number);
+  if (p.length !== 4 || p.some((n) => isNaN(n))) return true;
+  const [a, b] = p;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
+
+/**
+ * Resolves the hostname and rejects any address in a private/internal range.
+ */
+export async function resolvesToPublicAddress(urlString: string): Promise<boolean> {
+  try {
+    const host = new URL(urlString).hostname.replace(/^\[|\]$/g, '');
+    if (/^[\d.]+$/.test(host) || host.includes(':')) return !isPrivateIp(host);
+    const results = await Promise.allSettled([
+      Deno.resolveDns(host, 'A'),
+      Deno.resolveDns(host, 'AAAA'),
+    ]);
+    const ips = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    return ips.length > 0 && ips.every((ip) => !isPrivateIp(ip));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * SSRF-safe fetch: validates URL + resolved IPs on every hop, follows at most 3 redirects manually.
+ */
+export async function safeFetch(
+  urlString: string,
+  init: RequestInit = {},
+  allowedHost?: (hostname: string) => boolean,
+): Promise<Response> {
+  let current = urlString;
+  for (let hop = 0; hop <= 3; hop++) {
+    const check = isValidExternalUrl(current);
+    if (!check.valid) throw new Error(check.error || 'Blocked URL');
+    if (allowedHost && !allowedHost(new URL(current).hostname.toLowerCase())) {
+      throw new Error('Host not allowed');
+    }
+    if (!(await resolvesToPublicAddress(current))) throw new Error('Blocked address');
+    const res = await fetch(current, { ...init, redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return res;
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Too many redirects');
+}
+
+export const isYouTubeHost = (h: string) =>
+  h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be';

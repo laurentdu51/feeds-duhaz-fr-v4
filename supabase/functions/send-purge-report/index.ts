@@ -7,12 +7,13 @@
 
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
+import { isInternalCall, validateCronSecret } from "../_shared/security.ts";
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
 
 interface PurgeReportRequest {
@@ -28,6 +29,13 @@ const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     console.log('📝 CORS preflight request handled');
     return new Response(null, { headers: corsHeaders });
+  }
+
+  // Only internal service calls (purge-articles) or cron jobs may send reports
+  if (!isInternalCall(req) && !(await validateCronSecret(req))) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401, headers: { "Content-Type": "application/json", ...corsHeaders },
+    });
   }
 
   try {
