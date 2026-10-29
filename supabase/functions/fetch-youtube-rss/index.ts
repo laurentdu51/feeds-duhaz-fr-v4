@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
-import { isValidExternalUrl, verifyAuth } from '../_shared/security.ts'
+import { isValidExternalUrl, verifyAuth, safeFetch, isYouTubeHost } from '../_shared/security.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -39,7 +39,9 @@ serve(async (req) => {
     }
 
     // Validate it's a YouTube URL specifically
-    if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
+    let ytHost = '';
+    try { ytHost = new URL(url).hostname.toLowerCase(); } catch { /* invalid */ }
+    if (!isYouTubeHost(ytHost)) {
       return new Response(
         JSON.stringify({ error: 'Invalid YouTube URL' }),
         { 
@@ -70,7 +72,7 @@ serve(async (req) => {
     
     let response;
     try {
-      response = await fetch(url, {
+      response = await safeFetch(url, {
         signal: controller.signal,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'

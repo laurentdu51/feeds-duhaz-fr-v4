@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { isValidExternalUrl, verifyAuth } from '../_shared/security.ts';
+import { isValidExternalUrl, verifyAuth, safeFetch } from '../_shared/security.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -56,7 +56,7 @@ serve(async (req) => {
 
     let response;
     try {
-      response = await fetch(url, {
+      response = await safeFetch(url, {
         signal: controller.signal,
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; RSS Feed Detector/1.0)',
@@ -134,7 +134,7 @@ serve(async (req) => {
           const testController = new AbortController();
           const testTimeoutId = setTimeout(() => testController.abort(), 5000); // 5s timeout for fallback checks
           
-          const testResponse = await fetch(testUrl, { 
+          const testResponse = await safeFetch(testUrl, { 
             method: 'HEAD',
             signal: testController.signal
           });
