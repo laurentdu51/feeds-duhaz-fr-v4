@@ -110,7 +110,7 @@ const ArticleModal = ({ isOpen, onClose, article }: ArticleModalProps) => {
           </DialogTitle>
           
           <DialogDescription className="sr-only">
-            Article détaillé: {article.description}
+            Article détaillé: {cleanPlainText(article.description)}
           </DialogDescription>
           
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
@@ -155,19 +155,19 @@ const ArticleModal = ({ isOpen, onClose, article }: ArticleModalProps) => {
           {/* Article Description */}
           <div className="prose prose-sm max-w-none">
             <p className="text-muted-foreground leading-relaxed">
-              {decodeHtmlEntities(article.description)}
+              {cleanPlainText(article.description)}
             </p>
           </div>
 
           {/* Article Content */}
           <div className="prose prose-sm max-w-none">
-            {containsHtml(article.content) ? (
+            {containsHtml(decodeHtmlEntities(article.content)) ? (
               <div className="text-foreground leading-relaxed space-y-3">
-                {renderHtmlContent(article.content)}
+                {renderHtmlContent(decodeHtmlEntities(article.content))}
               </div>
             ) : (
               <div className="text-foreground leading-relaxed whitespace-pre-wrap">
-                {article.content}
+                {decodeHtmlEntities(article.content)}
               </div>
             )}
           </div>

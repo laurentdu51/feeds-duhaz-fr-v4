@@ -166,7 +166,7 @@ const NewsCard = ({
           {news.category !== 'youtube' && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground leading-relaxed">
-                {decodeHtmlEntities(news.description)}
+                {cleanPlainText(news.description)}
               </p>
             </div>
           )}
