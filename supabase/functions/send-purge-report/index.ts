@@ -7,6 +7,7 @@
 
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isInternalCall, validateCronSecret } from "../_shared/security.ts";
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
@@ -41,7 +42,10 @@ const handler = async (req: Request): Promise<Response> => {
   try {
     const body: PurgeReportRequest = await req.json();
     const deletedCount = Number(body?.deletedCount);
-    const adminEmails = Array.isArray(body?.adminEmails) ? body.adminEmails : [];
+    // Recipients are never taken from the request: load super users server-side
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    const { data: su } = await admin.from('super_users').select('email');
+    const adminEmails = (su ?? []).map((r: { email: string }) => r.email).filter(Boolean);
     const timestamp = body?.timestamp;
     const emailRe = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
     if (!Number.isInteger(deletedCount) || deletedCount < 0 || deletedCount > 10_000_000 ||
@@ -208,7 +212,7 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("Purge report email sent successfully:", emailResponse);
 
-    return new Response(JSON.stringify({ success: true, emailResponse }), {
+    return new Response(JSON.stringify({ success: true }), {
       status: 200,
       headers: {
         "Content-Type": "application/json",
@@ -218,7 +222,7 @@ const handler = async (req: Request): Promise<Response> => {
   } catch (error: any) {
     console.error("Error in send-purge-report function:", error);
     return new Response(
-      JSON.stringify({ error: error?.message || 'Unknown error' }),
+      JSON.stringify({ error: 'Internal error' }),
       {
         status: 500,
         headers: { "Content-Type": "application/json", ...corsHeaders },
