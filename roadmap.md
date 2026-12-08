@@ -7,3 +7,5 @@
 - [x] Fournir `package-lock.json` (le build Docker échouait : `npm ci` n'avait pas de lockfile npm)
 - [x] Préparer la planification RSS échelonnée, son guide et valider 14 contrôles SQL isolés
 - [ ] Appliquer `scripts/sql/stagger-feed-fetches.sql` sur la base auto-hébergée et confirmer la reprise (accès opérateur requis)
+- [ ] Corriger et tester les doublons d'articles dans `fetch-rss`
+- [ ] Redéployer `fetch-rss` avec l'insertion résistante aux doublons (accès opérateur requis)

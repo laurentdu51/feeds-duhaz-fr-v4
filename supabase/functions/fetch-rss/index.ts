@@ -277,15 +277,18 @@ serve(async (req) => {
     const now = new Date().toISOString();
 
     // First, get existing article GUIDs for this feed to avoid full rewrites
-    const { data: existingArticles } = await supabaseClient
+    const { data: existingArticles, error: existingError } = await supabaseClient
       .from('articles')
       .select('guid')
       .eq('feed_id', feedId)
 
+    if (existingError) throw existingError;
     const existingGuids = new Set((existingArticles || []).map((a: { guid: string | null }) => a.guid))
 
-    const newItems = items.filter(item => !existingGuids.has(item.guid))
-    const existingItems = items.filter(item => existingGuids.has(item.guid))
+    // A publisher may repeat a GUID within the same RSS document.
+    const uniqueItems = Array.from(new Map(items.map(item => [item.guid, item])).values());
+    const newItems = uniqueItems.filter(item => !existingGuids.has(item.guid))
+    const existingItems = uniqueItems.filter(item => existingGuids.has(item.guid))
 
     console.log(`New articles: ${newItems.length}, existing: ${existingItems.length}`)
 
@@ -330,15 +333,28 @@ serve(async (req) => {
 
     console.log(`Preparing to insert ${articlesToInsert.length} new articles`)
 
-    // Insert only truly new articles
+    // The pre-read cannot prevent races with another refresh. Let the unique
+    // constraint arbitrate, without overwriting content or failing the batch.
+    let insertedCount = 0;
     if (articlesToInsert.length > 0) {
-      const { error: insertError } = await supabaseClient
+      const { data: insertedArticles, error: insertError } = await supabaseClient
         .from('articles')
-        .insert(articlesToInsert)
+        .upsert(articlesToInsert, { onConflict: 'feed_id,guid', ignoreDuplicates: true })
+        .select('guid')
 
       if (insertError) {
         console.error('Error inserting articles:', insertError)
         throw insertError
+      }
+      insertedCount = insertedArticles?.length ?? 0;
+      const insertedGuids = new Set((insertedArticles || []).map((a: { guid: string }) => a.guid));
+      const racedGuids = articlesToInsert
+        .filter(article => !insertedGuids.has(article.guid ?? ''))
+        .map(article => article.guid);
+      if (racedGuids.length > 0) {
+        const { error: seenError } = await supabaseClient.from('articles')
+          .update({ last_seen_at: now }).eq('feed_id', feedId).in('guid', racedGuids);
+        if (seenError) throw seenError;
       }
     }
 
@@ -368,14 +384,15 @@ serve(async (req) => {
     }
 
     const totalProcessed = newItems.length + existingItems.length
-    console.log(`Feed ${feedId}: ${newItems.length} new articles inserted, ${existingItems.length} existing updated`)
+    const updatedCount = totalProcessed - insertedCount;
+    console.log(`Feed ${feedId}: ${insertedCount} new articles inserted, ${updatedCount} existing updated`)
 
     return new Response(
       JSON.stringify({ 
         success: true, 
         articlesProcessed: totalProcessed,
-        newArticles: newItems.length,
-        updatedArticles: existingItems.length
+        newArticles: insertedCount,
+        updatedArticles: updatedCount
       }),
       { 
         headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
